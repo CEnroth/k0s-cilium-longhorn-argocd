@@ -1,0 +1,143 @@
+# Valbara appar
+
+Här finns tre oberoende Argo CD-applikationer:
+
+| App | Användning |
+| --- | --- |
+| [cert-manager](cert-manager/README.md) | Gemensam certifikathantering, en installation per kluster |
+| [netbird-server](netbird-server/README.md) | Management med inbyggd identitetshantering, Signal, Relay och Dashboard |
+| [netbird-routing-peer](netbird-routing-peer/README.md) | Routing till interna nät via din NetBird-server |
+
+Grundinstallationen ändras inte och installerar inte dessa appar.
+NetBird-server och Routing Peer förbereds för **olika kluster**.
+Alla skript här kräver Python 3.10+ och standardbiblioteket, inga Python-paket.
+Kubernetes-kommandona nedan körs i Ubuntu/WSL, från repots rot.
+
+## 1. Förbered en klusterprofil
+
+```bash
+cp apps/config.env.example apps/server.env
+# Redigera apps/server.env innan nästa kommando.
+python3 apps/scripts/render.py --config apps/server.env
+```
+
+För serverklustret:
+
+- Behåll `APPS="cert-manager,netbird-server"`.
+- Ange `NETBIRD_DOMAIN`, `ACME_EMAIL`, `DNS_ZONE` och `CERT_MODE`.
+- Ange `TRUSTED_PROXY_CIDRS` för de adresser Cilium Envoy faktiskt använder mot
+  Management. Anta inte att det automatiskt är Pod-CIDR. Listan får inte vara tom
+  eller innehålla `0.0.0.0/0`. Fastställ adresserna i målmiljön före driftsättning.
+- Kontrollera `GIT_REPO_URL` och `GIT_REVISION`. Koden och de genererade filerna
+  måste finnas på den referensen innan Argo CD kan läsa dem.
+
+För ett separat Routing Peer-kluster kopierar du samma exempelfil till
+`apps/site-a.env` och ändrar exempelvis:
+
+```dotenv
+PROFILE="site-a"
+APPS="netbird-routing-peer"
+NETBIRD_MANAGEMENT_URL="https://vpn.example.com"
+ROUTING_PEER_NAME="site-a-router"
+POD_CIDR="10.244.0.0/16"
+SERVICE_CIDR="10.96.0.0/12"
+NETBIRD_OVERLAY_CIDR="100.64.0.0/10"
+TARGET_CIDRS="10.20.0.0/16,192.168.10.0/24,203.0.113.0/24"
+INTERNAL_DNS_SERVERS="192.168.10.53"
+DNS_SUFFIXES="corp.example.com"
+NETWORK_NAME="site-a-internal"
+ACCESS_GROUP_IDS=""
+ACCESS_PROTOCOL="tcp"
+ACCESS_PORTS="443"
+```
+
+`203.0.113.0/24` är endast ett dokumentationsprefix. Byt till dina riktiga nät.
+Kontrollera **verkliga** Pod-/Service-CIDR och Ciliums IPAM-pool i målklustret;
+exempelvärdena ovan är inte automatisk detektering. De får inte överlappa målnäten
+eller NetBirds overlay. Nuvarande stöd avser IPv4-prefix och IPv4-DNS-servrar.
+
+```bash
+python3 apps/scripts/render.py --config apps/site-a.env
+```
+
+Du kan också exportera variabler; de tar företräde över filens värden.
+Filen läses som data: inga shellkommandon eller `$VARIABLE` expanderas.
+Listor anges kommaseparerade. Okända nycklar avvisas.
+
+## 2. Granska och publicera manifesten
+
+Skriptet skapar endast valda appar:
+
+```text
+apps/clusters/<profil>/
+├── applications/                # En Application per vald app
+├── cert-manager/                # Endast om vald
+├── netbird-server/              # Endast om vald
+└── netbird-routing-peer/        # Endast om vald
+```
+
+Granska och checka in de genererade filerna under `apps/clusters/<profil>`,
+tillsammans med appkoden. Lokala `apps/*.env` ignoreras av Git.
+Genererade filer innehåller inga inloggningsuppgifter men kan innehålla interna
+IP-adresser, DNS-namn och NetBird-grupp-ID:n. Använd ett privat repo om detta är
+känsligt och konfigurera Argo CD:s repoåtkomst.
+
+Ändra miljöfilen och kör skriptet igen vid konfigurationsändring; redigera inte
+genererade filer för hand. Körningen är deterministisk för samma konfiguration.
+Om appurval eller certifikatläge lämnar gamla filer stoppar skriptet med en lista.
+Granska och ta bort just dessa filer uttryckligen, och rendera på nytt.
+Inga appar avinstalleras av detta skript.
+
+## 3. Installera endast dina valda appar
+
+Skapa först nödvändiga Secrets enligt appens README. Kör sedan på **rätt kluster**:
+
+```bash
+sudo k0s kubectl apply -f apps/clusters/server/applications/cert-manager.yaml
+```
+
+Öppna Argo CD och välj **Sync**. Vänta tills cert-manager och eventuell
+ClusterIssuer är klara innan NetBird-servern synkroniseras:
+
+```bash
+sudo k0s kubectl apply -f apps/clusters/server/applications/netbird-server.yaml
+```
+
+På det separata Routing Peer-klustret:
+
+```bash
+sudo k0s kubectl apply -f apps/clusters/site-a/applications/netbird-routing-peer.yaml
+```
+
+Applicera **inte hela `apps`** rekursivt. Bara genererade Application-manifest är
+ingångspunkter. Automatisk Sync, prune och kaskadradering är inte aktiverade.
+Att ta bort en Application avinstallerar därför inte automatiskt dess resurser.
+Avinstallation och radering av volymer görs medvetet och separat.
+
+## Hemligheter
+
+`scripts/create-secret.py` skapar Secrets direkt i ett uttryckligen angivet
+kubeconfig-kluster. Det skriver inte ut eller sparar hemligheter lokalt och
+vägrar ersätta en befintlig Secret. Det använder `kubectl` om det finns, annars
+`k0s kubectl`. Kör med `sudo` när k0s admin-kubeconfig kräver det.
+
+NetBirds API-token anges interaktivt först när nätverksplanen appliceras.
+Lägg aldrig tokens, Setup Keys eller privata TLS-nycklar i miljöfiler eller Git.
+
+## Tester utan installation
+
+Enbart testerna använder PyYAML. Installera vid behov i en separat Python-miljö:
+
+```bash
+python3 -m venv /tmp/k0s-app-tests
+/tmp/k0s-app-tests/bin/pip install -r apps/tests/requirements.txt
+/tmp/k0s-app-tests/bin/python -m unittest discover -s apps/tests -v
+
+# Kräver även Helm, kubectl (eller k0s) och åtkomst till publika chartregister:
+APPS_HELM_TESTS=1 /tmp/k0s-app-tests/bin/python -m unittest discover -s apps/tests -v
+```
+
+Testerna kontrollerar konfiguration, appurval, nätöverlapp, OAuth-adresser,
+API-anrop med en lokal testdubbel och Helm-renderade Services/NodePorts/PVC:er.
+De ändrar inte klustret. Riktiga certifikat, klientanslutningar, routing och
+DNS måste verifieras i målmiljön enligt respektive README.

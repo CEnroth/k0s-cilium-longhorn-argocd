@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netbird-routing-peer
+  namespace: netbird-routing-peer
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: netbird-routing-peer
+  template:
+    metadata:
+      labels:
+        app: netbird-routing-peer
+    spec:
+      hostNetwork: false
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: netbird
+          image: ${PEER_IMAGE}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NB_MANAGEMENT_URL
+              value: ${NETBIRD_MANAGEMENT_URL}
+            - name: NB_HOSTNAME
+              value: ${ROUTING_PEER_NAME}
+            - name: NB_SETUP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: netbird-setup-key
+                  key: NB_SETUP_KEY
+            - name: NB_LOG_FILE
+              value: console
+            - name: NB_DISABLE_EBPF_WG_PROXY
+              value: "true"
+          securityContext:
+            runAsUser: 0
+            capabilities:
+              add: [NET_ADMIN, SYS_ADMIN, SYS_RESOURCE]
+          startupProbe:
+            exec:
+              command: [netbird, status, --check, live]
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: [netbird, status, --check, startup]
+            periodSeconds: 15
+          livenessProbe:
+            exec:
+              command: [netbird, status, --check, live]
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/netbird
+            - name: tun
+              mountPath: /dev/net/tun
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: netbird-routing-peer
+        - name: tun
+          hostPath:
+            path: /dev/net/tun
+            type: CharDevice
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: netbird-routing-peer
+  namespace: netbird-routing-peer
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ${STORAGE_CLASS}
+  resources:
+    requests:
+      storage: ${PEER_VOLUME_SIZE}

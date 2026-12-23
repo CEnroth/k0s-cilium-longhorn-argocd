@@ -1,0 +1,11 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: netbird
+  namespace: netbird-server
+spec:
+  secretName: netbird-tls
+  dnsNames: [${NETBIRD_DOMAIN}]
+  issuerRef:
+    name: ${CLUSTER_ISSUER}
+    kind: ClusterIssuer

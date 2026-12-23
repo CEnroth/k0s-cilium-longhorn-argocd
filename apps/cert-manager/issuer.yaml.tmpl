@@ -1,0 +1,17 @@
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: ${CLUSTER_ISSUER}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  acme:
+    email: ${ACME_EMAIL}
+    server: ${ACME_SERVER}
+    privateKeySecretRef:
+      name: ${ACME_ACCOUNT_SECRET}
+    solvers:
+      - selector:
+          dnsZones: [${DNS_ZONE}]
+        dns01:
+${DNS_SOLVER}

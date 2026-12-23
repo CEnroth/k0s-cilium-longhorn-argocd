@@ -1,0 +1,22 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: netbird
+  namespace: netbird-server
+spec:
+  gatewayClassName: ${GATEWAY_CLASS}
+  listeners:
+    - name: https
+      hostname: ${NETBIRD_DOMAIN}
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: netbird-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+        kinds:
+          - kind: HTTPRoute

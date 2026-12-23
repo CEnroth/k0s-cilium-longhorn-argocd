@@ -1,0 +1,49 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: netbird-http
+  namespace: netbird-server
+spec:
+  parentRefs:
+    - name: netbird
+      sectionName: https
+  hostnames: [${NETBIRD_DOMAIN}]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /management.ManagementService}
+        - path: {type: PathPrefix, value: /management.ProxyService}
+      backendRefs:
+        - name: netbird-management-grpc
+          port: 80
+      timeouts: {request: "0s", backendRequest: "0s"}
+    - matches:
+        - path: {type: PathPrefix, value: /signalexchange.SignalExchange}
+      backendRefs:
+        - name: netbird-signal-grpc
+          port: 80
+      timeouts: {request: "0s", backendRequest: "0s"}
+    - matches:
+        - path: {type: PathPrefix, value: /api}
+        - path: {type: PathPrefix, value: /oauth2}
+        - path: {type: PathPrefix, value: /ws-proxy/management}
+      backendRefs:
+        - name: netbird-management-http
+          port: 80
+      timeouts: {request: "0s", backendRequest: "0s"}
+    - matches:
+        - path: {type: PathPrefix, value: /ws-proxy/signal}
+      backendRefs:
+        - name: netbird-signal-http
+          port: 80
+      timeouts: {request: "0s", backendRequest: "0s"}
+    - matches:
+        - path: {type: PathPrefix, value: /relay}
+      backendRefs:
+        - name: netbird-relay
+          port: 33080
+      timeouts: {request: "0s", backendRequest: "0s"}
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - name: netbird-dashboard
+          port: 80

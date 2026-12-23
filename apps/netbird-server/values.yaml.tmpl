@@ -1,0 +1,72 @@
+fullnameOverride: netbird
+dashboard:
+  replicaCount: 1
+  config:
+    api:
+      httpEndpoint: ${PUBLIC_URL}
+      grpcEndpoint: ${PUBLIC_URL}
+    auth:
+      authority: ${IDP_URL}
+  ingress:
+    enabled: false
+backend:
+  split:
+    management:
+      replicaCount: 1
+      persistence:
+        enabled: true
+        storageClass: ${STORAGE_CLASS}
+        size: ${MANAGEMENT_VOLUME_SIZE}
+      config:
+        dataStoreEncryptionKeyRef:
+          name: netbird-external-credentials
+          key: datastore-encryption-key
+        stuns:
+          - proto: udp
+            uri: ${STUN_URI}
+        relay:
+          addresses: [${RELAY_URI}]
+        signal:
+          proto: https
+          uri: ${SIGNAL_URI}
+        reverseProxy:
+          trustedPeers: ${TRUSTED_PROXIES}
+        embeddedIdp:
+          issuer: ${IDP_URL}
+          sessionCookieEncryptionKeyRef:
+            name: netbird-external-credentials
+            key: idp-session-cookie-encryption-key
+          dashboardRedirectURIs:
+            - ${AUTH_REDIRECT}
+            - ${SILENT_REDIRECT}
+          dashboardPostLogoutRedirectURIs:
+            - ${LOGOUT_REDIRECT}
+      ingress:
+        http:
+          enabled: false
+        grpc:
+          enabled: false
+    signal:
+      replicaCount: 1
+      ingress:
+        http:
+          enabled: false
+        grpc:
+          enabled: false
+    relay:
+      replicaCount: 1
+      config:
+        exposedAddress: ${RELAY_URI}
+        authSecretRef:
+          name: netbird-external-credentials
+          key: relay-auth-secret
+        stun:
+          enabled: true
+      stunService:
+        enabled: true
+        type: NodePort
+        externalTrafficPolicy: Cluster
+        nodePorts:
+          "3478": ${STUN_NODE_PORT}
+      ingress:
+        enabled: false
