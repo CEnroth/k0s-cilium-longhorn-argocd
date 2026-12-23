@@ -1,6 +1,6 @@
 # k0s-plattform
 
-Installation av k0s, Cilium Gateway API, Longhorn och Argo CD på en ny Ubuntu Server 26.04.
+Installation av k0s, Cilium Gateway API med Hubble, Longhorn och Argo CD på en ny Ubuntu Server 26.04.
 Detta är en första implementation som ännu inte har verifierats på en riktig server.
 
 Förutsättningar: rootåtkomst, curl, tar, internet, systemd, avstängd swap och en tom

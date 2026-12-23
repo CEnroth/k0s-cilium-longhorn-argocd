@@ -13,17 +13,23 @@ install_cilium() {
         log "Cilium release already exists; verifying it"
         check_release_values kube-system cilium \
             kubeProxyReplacement=true gatewayAPI.enabled=true \
-            "k8sServiceHost=$API_ADDRESS" k8sServicePort=6443 operator.replicas=1
+            "k8sServiceHost=$API_ADDRESS" k8sServicePort=6443 operator.replicas=1 \
+            hubble.enabled=true hubble.relay.enabled=true hubble.ui.enabled=true \
+            hubble.ui.service.type=ClusterIP
     else
         helm repo add cilium https://helm.cilium.io/
         helm repo update cilium
         helm install cilium cilium/cilium --namespace kube-system --version "$CILIUM_VERSION" \
             --set kubeProxyReplacement=true --set gatewayAPI.enabled=true \
             --set k8sServiceHost="$API_ADDRESS" --set k8sServicePort=6443 \
-            --set operator.replicas=1
+            --set operator.replicas=1 --set hubble.enabled=true \
+            --set hubble.relay.enabled=true --set hubble.ui.enabled=true \
+            --set hubble.ui.service.type=ClusterIP
     fi
     k0s kubectl -n kube-system rollout status daemonset/cilium --timeout="$TIMEOUT"
     k0s kubectl -n kube-system rollout status deployment/cilium-operator --timeout="$TIMEOUT"
+    k0s kubectl -n kube-system rollout status deployment/hubble-relay --timeout="$TIMEOUT"
+    k0s kubectl -n kube-system rollout status deployment/hubble-ui --timeout="$TIMEOUT"
     k0s kubectl wait --for=condition=Ready node --all --timeout="$TIMEOUT"
     wait_for_resource crd/ciliumgatewayclassconfigs.cilium.io
     k0s kubectl wait --for=condition=Established --timeout="$TIMEOUT" \

@@ -40,8 +40,11 @@ HELM_OUTPUT='[{"name":"cilium","chart":"cilium-1.20.6","status":"failed"}]'
 if (release_exists kube-system cilium 1.20.6 >/dev/null 2>&1); then
     die "A failed release was accepted."
 fi
-HELM_OUTPUT='{"gatewayAPI":{"enabled":true},"operator":{"replicas":1}}'
-check_release_values kube-system cilium gatewayAPI.enabled=true operator.replicas=1
+HELM_OUTPUT='{"kubeProxyReplacement":true,"gatewayAPI":{"enabled":true},"k8sServiceHost":"192.0.2.1","k8sServicePort":6443,"operator":{"replicas":1},"hubble":{"enabled":true,"relay":{"enabled":true},"ui":{"enabled":true,"service":{"type":"ClusterIP"}}}}'
+check_release_values kube-system cilium kubeProxyReplacement=true gatewayAPI.enabled=true \
+    k8sServiceHost=192.0.2.1 k8sServicePort=6443 operator.replicas=1 \
+    hubble.enabled=true hubble.relay.enabled=true hubble.ui.enabled=true \
+    hubble.ui.service.type=ClusterIP
 if (check_release_values kube-system cilium gatewayAPI.enabled=false >/dev/null 2>&1); then
     die "A conflicting Helm value was accepted."
 fi
