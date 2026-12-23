@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ${APP_NAME}
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: ${CHART_REPO}
+      chart: ${CHART}
+      targetRevision: ${VERSION}
+      helm:
+        releaseName: ${APP_NAME}
+        valueFiles:
+          - ${VALUES_REF}
+    - repoURL: ${GIT_REPO_URL}
+      targetRevision: ${GIT_REVISION}
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ${NAMESPACE}
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,11 @@
+fullnameOverride: sealed-secrets
+secretName: sealed-secrets-key
+replicaCount: 1
+updateStatus: true
+podSecurityContext:
+  enabled: true
+containerSecurityContext:
+  enabled: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true

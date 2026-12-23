@@ -14,7 +14,15 @@ from urllib.parse import urlsplit
 
 
 APPS_DIR = Path(__file__).resolve().parents[1]
-APP_NAMES = {"cert-manager", "netbird-server", "netbird-routing-peer"}
+APP_NAMES = {
+    "cert-manager",
+    "kyverno",
+    "kyverno-policies",
+    "netbird-server",
+    "netbird-routing-peer",
+    "sealed-secrets",
+    "trivy-operator",
+}
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -116,11 +124,20 @@ def validate(config: dict[str, str]) -> list[str]:
         raise ValueError(f"APPS must be chosen from {', '.join(sorted(APP_NAMES))}")
     if {"netbird-server", "netbird-routing-peer"} <= set(apps):
         raise ValueError("Use separate profiles/clusters for server and routing peer")
+    if "kyverno-policies" in apps and "kyverno" not in apps:
+        raise ValueError("kyverno-policies requires kyverno in the same profile")
     repo = urlsplit(required(config, "GIT_REPO_URL"))
     if repo.scheme != "https" or not repo.hostname or repo.username or repo.password or repo.query or repo.fragment:
         raise ValueError("GIT_REPO_URL must be HTTPS without credentials, query or fragment")
     required(config, "GIT_REVISION")
-    for key in ("CERT_MANAGER_VERSION", "NETBIRD_CHART_VERSION", "NETBIRD_CLIENT_VERSION"):
+    for key in (
+        "CERT_MANAGER_VERSION",
+        "NETBIRD_CHART_VERSION",
+        "NETBIRD_CLIENT_VERSION",
+        "KYVERNO_CHART_VERSION",
+        "SEALED_SECRETS_CHART_VERSION",
+        "TRIVY_OPERATOR_CHART_VERSION",
+    ):
         if not re.fullmatch(r"v?\d+\.\d+\.\d+", config[key]):
             raise ValueError(f"{key} must be an exact release version")
     mode = config["CERT_MODE"]
@@ -211,6 +228,21 @@ def render(config: dict[str, str]) -> dict[str, str]:
                 values | {"RESOURCES_PATH": json.dumps(f"{base}/{app}")},
             )
             continue
+        if app == "kyverno-policies":
+            files[f"{app}/policies.yaml"] = (APPS_DIR / app / "policies.yaml").read_text(encoding="utf-8")
+            files[f"{app}/kustomization.yaml"] = (
+                "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"
+                "resources: [policies.yaml]\n"
+            )
+            files[f"applications/{app}.yaml"] = template(
+                "templates/kustomize-application.yaml",
+                values | {
+                    "APP_NAME": app,
+                    "NAMESPACE": "default",
+                    "RESOURCES_PATH": json.dumps(f"{base}/{app}"),
+                },
+            )
+            continue
         resources = []
         if app == "cert-manager":
             files[f"{app}/values.yaml"] = (APPS_DIR / app / "values.yaml").read_text(encoding="utf-8")
@@ -238,7 +270,7 @@ def render(config: dict[str, str]) -> dict[str, str]:
                 )
                 resources.append("issuer.yaml")
             chart_repo, chart, version = "quay.io/jetstack/charts", "cert-manager", config["CERT_MANAGER_VERSION"]
-        else:
+        elif app == "netbird-server":
             domain = config["NETBIRD_DOMAIN"]
             public_url = f"https://{domain}"
             extra = {
@@ -259,6 +291,34 @@ def render(config: dict[str, str]) -> dict[str, str]:
             for name in resources:
                 files[f"{app}/resources/{name}"] = template(f"{app}/{name}.tmpl", values)
             chart_repo, chart, version = "ghcr.io/netbirdio/helm-charts", "netbird", config["NETBIRD_CHART_VERSION"]
+        else:
+            chart_details = {
+                "kyverno": ("https://kyverno.github.io/kyverno", "kyverno", "KYVERNO_CHART_VERSION"),
+                "sealed-secrets": (
+                    "https://bitnami.github.io/sealed-secrets",
+                    "sealed-secrets",
+                    "SEALED_SECRETS_CHART_VERSION",
+                ),
+                "trivy-operator": (
+                    "https://aquasecurity.github.io/helm-charts/",
+                    "trivy-operator",
+                    "TRIVY_OPERATOR_CHART_VERSION",
+                ),
+            }
+            chart_repo, chart, version_key = chart_details[app]
+            files[f"{app}/values.yaml"] = (APPS_DIR / app / "values.yaml").read_text(encoding="utf-8")
+            files[f"applications/{app}.yaml"] = template(
+                "templates/helm-only-application.yaml",
+                values | {
+                    "APP_NAME": app,
+                    "NAMESPACE": app,
+                    "CHART_REPO": chart_repo,
+                    "CHART": chart,
+                    "VERSION": json.dumps(config[version_key]),
+                    "VALUES_REF": json.dumps(f"$values/{base}/{app}/values.yaml"),
+                },
+            )
+            continue
         files[f"{app}/resources/kustomization.yaml"] = (
             "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"
             f"resources: {json.dumps(resources)}\n"

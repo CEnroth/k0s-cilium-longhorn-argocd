@@ -1,0 +1,11 @@
+operator:
+  replicas: 1
+  scanJobsConcurrentLimit: 2
+  vulnerabilityScannerEnabled: true
+  configAuditScannerEnabled: true
+  rbacAssessmentScannerEnabled: true
+  # K0s stores control-plane files differently from kubeadm. Enable node
+  # infrastructure scans only after validating their host paths on the target.
+  infraAssessmentScannerEnabled: false
+  clusterComplianceEnabled: true
+  scannerReportTTL: 168h

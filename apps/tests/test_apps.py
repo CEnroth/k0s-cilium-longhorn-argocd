@@ -89,6 +89,45 @@ class RenderingTests(unittest.TestCase):
         self.assertNotIn("applications/cert-manager.yaml",
                          render.render(config(APPS="netbird-server", CERT_MODE="existing-issuer")))
 
+    def test_selectable_security_apps_and_dependency(self):
+        selected = "kyverno,kyverno-policies,sealed-secrets,trivy-operator"
+        files = render.render(config(PROFILE="security", APPS=selected))
+        applications = {
+            path.rsplit("/", 1)[-1].removesuffix(".yaml")
+            for path in files if path.startswith("applications/")
+        }
+        self.assertEqual(applications, set(selected.split(",")))
+        self.assertEqual(
+            yaml.safe_load(files["applications/kyverno.yaml"])["spec"]["sources"][0]["targetRevision"],
+            "3.10.0",
+        )
+        self.assertEqual(
+            yaml.safe_load(files["applications/sealed-secrets.yaml"])["spec"]["sources"][0]["targetRevision"],
+            "2.22.0",
+        )
+        self.assertEqual(
+            yaml.safe_load(files["applications/trivy-operator.yaml"])["spec"]["sources"][0]["targetRevision"],
+            "0.39.0",
+        )
+        with self.assertRaisesRegex(ValueError, "requires kyverno"):
+            render.render(config(PROFILE="security", APPS="kyverno-policies"))
+
+    def test_kyverno_policies_are_audit_only_and_skip_system_namespaces(self):
+        files = render.render(config(PROFILE="security", APPS="kyverno,kyverno-policies"))
+        policies = list(yaml.safe_load_all(files["kyverno-policies/policies.yaml"]))
+        self.assertEqual(len(policies), 2)
+        for policy in policies:
+            self.assertTrue(policy["spec"]["background"])
+            rule = policy["spec"]["rules"][0]
+            self.assertEqual(rule["validate"]["failureAction"], "Audit")
+            excluded = rule["exclude"]["any"][0]["resources"]["namespaces"]
+            self.assertIn("kyverno", excluded)
+            self.assertIn("longhorn-system", excluded)
+            self.assertIn("netbird-routing-peer", excluded)
+        app = yaml.safe_load(files["applications/kyverno-policies.yaml"])
+        self.assertEqual(app["spec"]["source"]["path"],
+                         "apps/clusters/security/kyverno-policies")
+
     def test_invalid_networks_and_required_fields_fail(self):
         invalid = [
             {"TARGET_CIDRS": "10.244.0.0/16"},
@@ -252,6 +291,8 @@ class HelmTests(unittest.TestCase):
             (config(CERT_MODE="existing-issuer"), "cert-manager/resources", set()),
             (config(), "netbird-server/resources", {"Gateway", "HTTPRoute", "Certificate"}),
             (peer_config(), "netbird-routing-peer", {"Deployment", "PersistentVolumeClaim"}),
+            (config(PROFILE="security", APPS="kyverno,kyverno-policies"),
+             "kyverno-policies", {"ClusterPolicy"}),
         ]
         with tempfile.TemporaryDirectory() as directory:
             for index, (settings, path, expected) in enumerate(cases):
@@ -266,13 +307,18 @@ class HelmTests(unittest.TestCase):
 
     def test_charts_render_and_gateway_backends_match_services(self):
         self.assertIsNotNone(shutil.which("helm"), "Helm is required")
-        files = render.render(config())
+        files = render.render(config(
+            APPS="cert-manager,netbird-server,kyverno,sealed-secrets,trivy-operator",
+        ))
         with tempfile.TemporaryDirectory() as directory:
             render.write_files(Path(directory), files)
             manifests = {}
             for app, chart, version in (
                 ("netbird-server", "oci://ghcr.io/netbirdio/helm-charts/netbird", "2.0.1"),
                 ("cert-manager", "oci://quay.io/jetstack/charts/cert-manager", "v1.22.0"),
+                ("kyverno", "kyverno/kyverno", "3.10.0"),
+                ("sealed-secrets", "bitnami-sealed-secrets/sealed-secrets", "2.22.0"),
+                ("trivy-operator", "aqua/trivy-operator", "0.39.0"),
             ):
                 output = subprocess.run(
                     ["helm", "template", app, chart, "--version", version, "--namespace", app,
@@ -305,6 +351,24 @@ class HelmTests(unittest.TestCase):
                 self.assertNotIn(":latest", container["image"])
         self.assertTrue(any(item["kind"] == "CustomResourceDefinition"
                             for item in manifests["cert-manager"]))
+        self.assertTrue(any(item["kind"] == "CustomResourceDefinition"
+                            and item["metadata"]["name"] == "clusterpolicies.kyverno.io"
+                            for item in manifests["kyverno"]))
+        kyverno_deployments = [item for item in manifests["kyverno"] if item["kind"] == "Deployment"]
+        self.assertTrue(kyverno_deployments)
+        self.assertTrue(all(item["spec"]["replicas"] == 1 for item in kyverno_deployments))
+        sealed_deployment = next(
+            item for item in manifests["sealed-secrets"]
+            if item["kind"] == "Deployment" and item["metadata"]["name"] == "sealed-secrets"
+        )
+        self.assertEqual(sealed_deployment["spec"]["replicas"], 1)
+        self.assertEqual(
+            sealed_deployment["spec"]["template"]["spec"]["containers"][0]["image"],
+            "docker.io/bitnami/sealed-secrets-controller:0.41.2",
+        )
+        trivy_deployments = [item for item in manifests["trivy-operator"] if item["kind"] == "Deployment"]
+        self.assertTrue(trivy_deployments)
+        self.assertTrue(all(item["spec"]["replicas"] == 1 for item in trivy_deployments))
 
 
 if __name__ == "__main__":

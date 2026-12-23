@@ -1,0 +1,97 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: audit-disallow-latest-image-tag
+  annotations:
+    policies.kyverno.io/title: Audit explicitly tagged latest images
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/description: Reports Pods using an image whose tag is explicitly latest. Untagged image names need a separate policy.
+spec:
+  background: true
+  rules:
+    - name: check-container-images
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kube-public
+                - kube-node-lease
+                - argocd
+                - cert-manager
+                - kyverno
+                - sealed-secrets
+                - trivy-operator
+                - longhorn-system
+                - netbird-server
+                - netbird-routing-peer
+      validate:
+        failureAction: Audit
+        message: Use a versioned or digest-pinned image instead of the explicit latest tag.
+        foreach:
+          - list: request.object.spec.containers
+            pattern:
+              image: "!*:latest"
+          - list: request.object.spec.initContainers || `[]`
+            pattern:
+              image: "!*:latest"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: audit-require-container-resources
+  annotations:
+    policies.kyverno.io/title: Audit container resource requests and limits
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/description: Reports Pods whose regular or init containers lack CPU or memory requests and limits.
+spec:
+  background: true
+  rules:
+    - name: check-container-resources
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kube-public
+                - kube-node-lease
+                - argocd
+                - cert-manager
+                - kyverno
+                - sealed-secrets
+                - trivy-operator
+                - longhorn-system
+                - netbird-server
+                - netbird-routing-peer
+      validate:
+        failureAction: Audit
+        message: Set CPU and memory requests and limits on every container.
+        foreach:
+          - list: request.object.spec.containers
+            pattern:
+              resources:
+                requests:
+                  cpu: "?*"
+                  memory: "?*"
+                limits:
+                  cpu: "?*"
+                  memory: "?*"
+          - list: request.object.spec.initContainers || `[]`
+            pattern:
+              resources:
+                requests:
+                  cpu: "?*"
+                  memory: "?*"
+                limits:
+                  cpu: "?*"
+                  memory: "?*"

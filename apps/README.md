@@ -1,15 +1,20 @@
 # Valbara appar
 
-Här finns tre oberoende Argo CD-applikationer:
+Här finns separata, valbara Argo CD-applikationer:
 
 | App | Användning |
 | --- | --- |
 | [cert-manager](cert-manager/README.md) | Gemensam certifikathantering, en installation per kluster |
+| [sealed-secrets](sealed-secrets/README.md) | Krypterade Secret-manifest för ett specifikt kluster |
+| [kyverno](kyverno/README.md) | Policy-controller; installeras före dess separata policyer |
+| `kyverno-policies` | Två starter-regler i Audit-läge; kräver `kyverno` |
+| [trivy-operator](trivy-operator/README.md) | Kontinuerlig skanning av images, konfiguration och RBAC |
 | [netbird-server](netbird-server/README.md) | Management med inbyggd identitetshantering, Signal, Relay och Dashboard |
 | [netbird-routing-peer](netbird-routing-peer/README.md) | Routing till interna nät via din NetBird-server |
 
 Grundinstallationen ändras inte och installerar inte dessa appar.
 NetBird-server och Routing Peer förbereds för **olika kluster**.
+MinIO är inte med i appkatalogen.
 Alla skript här kräver Python 3.10+ och standardbiblioteket, inga Python-paket.
 Kubernetes-kommandona nedan körs i Ubuntu/WSL, från repots rot.
 
@@ -30,6 +35,17 @@ För serverklustret:
   eller innehålla `0.0.0.0/0`. Fastställ adresserna i målmiljön före driftsättning.
 - Kontrollera `GIT_REPO_URL` och `GIT_REVISION`. Koden och de genererade filerna
   måste finnas på den referensen innan Argo CD kan läsa dem.
+
+Välj bara de appar klustret ska ha. Exempel för ett kluster med säkerhetsverktyg:
+
+```dotenv
+APPS="sealed-secrets,kyverno,kyverno-policies,trivy-operator"
+```
+
+Versionerna är pinnade i `config.env.example`: Kyverno chart `3.10.0`,
+Sealed Secrets chart `2.22.0`, Trivy Operator chart `0.39.0`.
+Kyverno-policyer synkas separat först efter att Kyverno CRD/controller är Ready.
+Sealed Secrets installeras före appar som använder `SealedSecret`-resurser.
 
 För ett separat Routing Peer-kluster kopierar du samma exempelfil till
 `apps/site-a.env` och ändrar exempelvis:
@@ -72,6 +88,10 @@ Skriptet skapar endast valda appar:
 apps/clusters/<profil>/
 ├── applications/                # En Application per vald app
 ├── cert-manager/                # Endast om vald
+├── kyverno/                     # Endast om vald
+├── kyverno-policies/             # Endast om vald
+├── sealed-secrets/              # Endast om vald
+├── trivy-operator/               # Endast om vald
 ├── netbird-server/              # Endast om vald
 └── netbird-routing-peer/        # Endast om vald
 ```
@@ -102,6 +122,23 @@ ClusterIssuer är klara innan NetBird-servern synkroniseras:
 ```bash
 sudo k0s kubectl apply -f apps/clusters/server/applications/netbird-server.yaml
 ```
+
+För de valbara säkerhetsapparna: installera Sealed Secrets och Kyverno först.
+Vänta tills respektive controller är Ready innan du synkar applikationer som
+använder `SealedSecret`, eller `kyverno-policies`:
+
+```bash
+sudo k0s kubectl apply -f apps/clusters/<profil>/applications/sealed-secrets.yaml
+sudo k0s kubectl apply -f apps/clusters/<profil>/applications/kyverno.yaml
+# Vänta på Ready, därefter:
+sudo k0s kubectl apply -f apps/clusters/<profil>/applications/kyverno-policies.yaml
+sudo k0s kubectl apply -f apps/clusters/<profil>/applications/trivy-operator.yaml
+```
+
+Kyverno-startpolicyerna är Audit och inkluderar explicita undantag för
+plattformens systemnamespace. Trivy node-infrastructure scanning är avstängd
+tills k0s host paths har verifierats. Se app-README-filerna innan du skärper
+policyer eller aktiverar denna skanning.
 
 På det separata Routing Peer-klustret:
 
