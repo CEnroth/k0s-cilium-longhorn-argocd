@@ -20,7 +20,7 @@ load_config() {
     # shellcheck disable=SC1090
     source "$file"
     for name in CLUSTER_MODE LONGHORN_REPLICAS K0S_VERSION HELM_VERSION CILIUM_VERSION \
-        GATEWAY_API_VERSION LONGHORN_VERSION ARGOCD_VERSION POD_CIDR SERVICE_CIDR \
+        GATEWAY_API_VERSION METRICS_SERVER_VERSION LONGHORN_VERSION ARGOCD_VERSION POD_CIDR SERVICE_CIDR \
         LONGHORN_DATA_PATH TIMEOUT; do
         [[ -n "${!name:-}" ]] || die "Missing configuration value: $name"
     done
@@ -34,6 +34,8 @@ load_config() {
     fi
     [[ $TIMEOUT =~ ^[1-9][0-9]*[smh]$ ]] || die "TIMEOUT must be a duration such as 15m."
     [[ $LONGHORN_DATA_PATH == /* ]] || die "LONGHORN_DATA_PATH must be absolute."
+    [[ $METRICS_SERVER_VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+        || die "METRICS_SERVER_VERSION must be an exact version such as v0.9.2."
 }
 
 check_host() {

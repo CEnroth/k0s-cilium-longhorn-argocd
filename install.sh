@@ -48,6 +48,7 @@ ip -4 -o addr show | grep -Fq " $API_ADDRESS/" || die "API_ADDRESS is not assign
 export KUBECONFIG=/var/lib/k0s/pki/admin.conf
 source "$ROOT_DIR/components/k0s/install.sh"
 source "$ROOT_DIR/components/cilium/install.sh"
+source "$ROOT_DIR/components/metrics-server/install.sh"
 source "$ROOT_DIR/components/longhorn/install.sh"
 source "$ROOT_DIR/components/argocd/install.sh"
 
@@ -60,6 +61,7 @@ if $network_only; then
     exit 0
 fi
 
+install_metrics_server
 install_longhorn
 install_argocd
 log "Installation complete. Argo CD: sudo bash \"$ROOT_DIR/components/argocd/port-forward.sh\""

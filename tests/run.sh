@@ -4,11 +4,11 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/common.sh"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/single" "$tmp/multi" "$tmp/invalid"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/single" "$tmp/multi" "$tmp/invalid" "$tmp/metrics-server"; rmdir "$tmp"' EXIT
 
 cp "$ROOT_DIR/config.env.example" "$tmp/single"
 load_config "$tmp/single"
-[[ $CLUSTER_MODE == single && $LONGHORN_REPLICAS == 1 ]]
+[[ $CLUSTER_MODE == single && $LONGHORN_REPLICAS == 1 && $METRICS_SERVER_VERSION == v0.9.2 ]]
 
 sed -e 's/CLUSTER_MODE="single"/CLUSTER_MODE="multi"/' \
     -e 's/LONGHORN_REPLICAS="1"/LONGHORN_REPLICAS="2"/' "$tmp/single" > "$tmp/multi"
@@ -23,6 +23,23 @@ sed 's/CLUSTER_MODE="single"/CLUSTER_MODE="multi"/' "$tmp/single" > "$tmp/invali
 if (load_config "$tmp/invalid" >/dev/null 2>&1); then
     die "Invalid multi-node replica count was accepted."
 fi
+sed 's/METRICS_SERVER_VERSION="v0.9.2"/METRICS_SERVER_VERSION="latest"/' "$tmp/single" > "$tmp/invalid"
+if (load_config "$tmp/invalid" >/dev/null 2>&1); then
+    die "An unpinned Metrics Server version was accepted."
+fi
+
+source "$ROOT_DIR/components/metrics-server/install.sh"
+METRICS_SERVER_LOG="$tmp/metrics-server"
+k0s() {
+    printf '%s\n' "$*" >> "$METRICS_SERVER_LOG"
+}
+timeout() {
+    [[ $1 == "$TIMEOUT" && $2 == bash && $3 == -c ]]
+}
+install_metrics_server
+grep -Fq "kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/$METRICS_SERVER_VERSION/components.yaml" "$METRICS_SERVER_LOG"
+grep -Fq "kubectl -n kube-system rollout status deployment/metrics-server --timeout=$TIMEOUT" "$METRICS_SERVER_LOG"
+grep -Fq "kubectl wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=$TIMEOUT" "$METRICS_SERVER_LOG"
 
 helm() {
     printf '%s\n' "$HELM_OUTPUT"
