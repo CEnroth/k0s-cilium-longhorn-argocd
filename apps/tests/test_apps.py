@@ -112,6 +112,44 @@ class RenderingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires kyverno"):
             render.render(config(PROFILE="security", APPS="kyverno-policies"))
 
+    def test_selectable_observability_apps_and_dependencies(self):
+        selected = "kube-prometheus-stack,loki,alloy"
+        files = render.render(config(PROFILE="observability", APPS=selected))
+        applications = {
+            path.rsplit("/", 1)[-1].removesuffix(".yaml")
+            for path in files if path.startswith("applications/")
+        }
+        self.assertEqual(applications, set(selected.split(",")))
+        self.assertEqual(
+            yaml.safe_load(files["applications/kube-prometheus-stack.yaml"])["spec"]["destination"]["namespace"],
+            "monitoring",
+        )
+        self.assertEqual(
+            yaml.safe_load(files["applications/loki.yaml"])["spec"]["sources"][0]["targetRevision"],
+            "7.7.0",
+        )
+        self.assertEqual(
+            yaml.safe_load(files["applications/alloy.yaml"])["spec"]["sources"][0]["targetRevision"],
+            "1.17.0",
+        )
+        self.assertEqual(
+            yaml.safe_load(files["applications/kube-prometheus-stack.yaml"])["spec"]["sources"][0]["targetRevision"],
+            "96.9.4",
+        )
+        stack_values = yaml.safe_load(files["kube-prometheus-stack/values.yaml"])
+        self.assertEqual(
+            stack_values["grafana"]["additionalDataSources"][0]["url"],
+            "http://loki-gateway.loki.svc.cluster.local",
+        )
+        self.assertEqual(
+            yaml.safe_load(render.render(config(
+                PROFILE="metrics", APPS="kube-prometheus-stack",
+            ))["kube-prometheus-stack/values.yaml"])["grafana"]["additionalDataSources"],
+            [],
+        )
+        with self.assertRaisesRegex(ValueError, "alloy requires loki"):
+            render.render(config(PROFILE="observability", APPS="alloy"))
+
     def test_kyverno_policies_are_audit_only_and_skip_system_namespaces(self):
         files = render.render(config(PROFILE="security", APPS="kyverno,kyverno-policies"))
         policies = list(yaml.safe_load_all(files["kyverno-policies/policies.yaml"]))
@@ -308,7 +346,10 @@ class HelmTests(unittest.TestCase):
     def test_charts_render_and_gateway_backends_match_services(self):
         self.assertIsNotNone(shutil.which("helm"), "Helm is required")
         files = render.render(config(
-            APPS="cert-manager,netbird-server,kyverno,sealed-secrets,trivy-operator",
+            APPS=(
+                "cert-manager,netbird-server,kyverno,sealed-secrets,trivy-operator,"
+                "kube-prometheus-stack,loki,alloy"
+            ),
         ))
         with tempfile.TemporaryDirectory() as directory:
             render.write_files(Path(directory), files)
@@ -319,11 +360,22 @@ class HelmTests(unittest.TestCase):
                 ("kyverno", "kyverno/kyverno", "3.10.0"),
                 ("sealed-secrets", "bitnami-sealed-secrets/sealed-secrets", "2.22.0"),
                 ("trivy-operator", "aqua/trivy-operator", "0.39.0"),
+                ("kube-prometheus-stack", "prometheus-community/kube-prometheus-stack", "96.9.4"),
+                ("loki", "grafana/loki", "7.7.0"),
+                ("alloy", "grafana/alloy", "1.17.0"),
             ):
+                command = [
+                    "helm", "template", app, chart, "--version", version,
+                    "--namespace", "monitoring" if app == "kube-prometheus-stack" else app,
+                    "--kube-version", "1.36.0",
+                ]
+                if app != "kube-prometheus-stack":
+                    command.append("--include-crds")
+                command.extend([
+                    "-f", str(Path(directory) / app / "values.yaml"),
+                ])
                 output = subprocess.run(
-                    ["helm", "template", app, chart, "--version", version, "--namespace", app,
-                     "--kube-version", "1.36.0", "--include-crds", "-f",
-                     str(Path(directory) / app / "values.yaml")],
+                    command,
                     check=True, capture_output=True, text=True,
                 ).stdout
                 manifests[app] = [item for item in yaml.safe_load_all(output) if item]
@@ -369,6 +421,46 @@ class HelmTests(unittest.TestCase):
         trivy_deployments = [item for item in manifests["trivy-operator"] if item["kind"] == "Deployment"]
         self.assertTrue(trivy_deployments)
         self.assertTrue(all(item["spec"]["replicas"] == 1 for item in trivy_deployments))
+        loki_statefulset = next(
+            item for item in manifests["loki"]
+            if item["kind"] == "StatefulSet" and item["metadata"]["name"] == "loki"
+        )
+        self.assertEqual(loki_statefulset["spec"]["replicas"], 1)
+        self.assertEqual(
+            loki_statefulset["spec"]["volumeClaimTemplates"][0]["spec"]["storageClassName"],
+            "longhorn",
+        )
+        self.assertTrue(any(
+            item["kind"] == "Service" and item["metadata"]["name"] == "loki-gateway"
+            for item in manifests["loki"]
+        ))
+        alloy_deployment = next(
+            item for item in manifests["alloy"]
+            if item["kind"] == "Deployment" and item["metadata"]["name"] == "alloy"
+        )
+        self.assertEqual(alloy_deployment["spec"]["replicas"], 1)
+        alloy_config = next(
+            item["data"]["config.alloy"] for item in manifests["alloy"]
+            if item["kind"] == "ConfigMap" and "config.alloy" in item.get("data", {})
+        )
+        self.assertIn("loki.source.kubernetes", alloy_config)
+        self.assertIn("http://loki-gateway.loki.svc.cluster.local/loki/api/v1/push", alloy_config)
+        prometheus = next(
+            item for item in manifests["kube-prometheus-stack"]
+            if item["kind"] == "Prometheus"
+        )
+        self.assertEqual(prometheus["spec"]["replicas"], 1)
+        self.assertEqual(prometheus["spec"]["retention"], "7d")
+        self.assertEqual(
+            prometheus["spec"]["storage"]["volumeClaimTemplate"]["spec"]["storageClassName"],
+            "longhorn",
+        )
+        grafana_service = next(
+            item for item in manifests["kube-prometheus-stack"]
+            if item["kind"] == "Service"
+            and item["metadata"]["name"] == "kube-prometheus-stack-grafana"
+        )
+        self.assertEqual(grafana_service["spec"]["type"], "ClusterIP")
 
 
 if __name__ == "__main__":

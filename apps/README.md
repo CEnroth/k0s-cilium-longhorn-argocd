@@ -9,6 +9,9 @@ Här finns separata, valbara Argo CD-applikationer:
 | [kyverno](kyverno/README.md) | Policy-controller; installeras före dess separata policyer |
 | `kyverno-policies` | Två starter-regler i Audit-läge; kräver `kyverno` |
 | [trivy-operator](trivy-operator/README.md) | Kontinuerlig skanning av images, konfiguration och RBAC |
+| [kube-prometheus-stack](kube-prometheus-stack/README.md) | Prometheus, Alertmanager, Grafana och Kubernetes-metriker |
+| [loki](loki/README.md) | Intern logglagring med sju dagars retention |
+| [alloy](alloy/README.md) | Samlar Pod-loggar och skickar dem till Loki; kräver `loki` |
 | [netbird-server](netbird-server/README.md) | Management med inbyggd identitetshantering, Signal, Relay och Dashboard |
 | [netbird-routing-peer](netbird-routing-peer/README.md) | Routing till interna nät via din NetBird-server |
 
@@ -46,6 +49,17 @@ Versionerna är pinnade i `config.env.example`: Kyverno chart `3.10.0`,
 Sealed Secrets chart `2.22.0`, Trivy Operator chart `0.39.0`.
 Kyverno-policyer synkas separat först efter att Kyverno CRD/controller är Ready.
 Sealed Secrets installeras före appar som använder `SealedSecret`-resurser.
+
+Exempel för metrics och loggar:
+
+```dotenv
+APPS="kube-prometheus-stack,loki,alloy"
+```
+
+Kube-prometheus-stack kan användas ensam. Alloy kräver Loki i samma profil.
+Väljer du både Loki och kube-prometheus-stack konfigureras Loki automatiskt som
+en Grafana-datakälla. Versionsnummer för dessa charts är pinnade i
+`config.env.example`.
 
 För ett separat Routing Peer-kluster kopierar du samma exempelfil till
 `apps/site-a.env` och ändrar exempelvis:
@@ -92,6 +106,9 @@ apps/clusters/<profil>/
 ├── kyverno-policies/             # Endast om vald
 ├── sealed-secrets/              # Endast om vald
 ├── trivy-operator/               # Endast om vald
+├── kube-prometheus-stack/        # Endast om vald
+├── loki/                         # Endast om vald
+├── alloy/                        # Endast om vald
 ├── netbird-server/              # Endast om vald
 └── netbird-routing-peer/        # Endast om vald
 ```
@@ -140,6 +157,16 @@ plattformens systemnamespace. Trivy node-infrastructure scanning är avstängd
 tills k0s host paths har verifierats. Se app-README-filerna innan du skärper
 policyer eller aktiverar denna skanning.
 
+För metrics och loggar: skapa Grafana-admin Secret säkert enligt appens README,
+synka kube-prometheus-stack, synka Loki och därefter Alloy:
+
+```bash
+sudo k0s kubectl apply -f apps/clusters/<profil>/applications/kube-prometheus-stack.yaml
+sudo k0s kubectl apply -f apps/clusters/<profil>/applications/loki.yaml
+# Vänta tills Loki är Ready, därefter:
+sudo k0s kubectl apply -f apps/clusters/<profil>/applications/alloy.yaml
+```
+
 På det separata Routing Peer-klustret:
 
 ```bash
@@ -175,6 +202,7 @@ APPS_HELM_TESTS=1 /tmp/k0s-app-tests/bin/python -m unittest discover -s apps/tes
 ```
 
 Testerna kontrollerar konfiguration, appurval, nätöverlapp, OAuth-adresser,
-API-anrop med en lokal testdubbel och Helm-renderade Services/NodePorts/PVC:er.
+API-anrop med en lokal testdubbel och Helm-renderade Services/NodePorts/PVC:er
+för valda charts, inklusive monitoreringsapparna.
 De ändrar inte klustret. Riktiga certifikat, klientanslutningar, routing och
 DNS måste verifieras i målmiljön enligt respektive README.

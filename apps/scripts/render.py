@@ -15,9 +15,12 @@ from urllib.parse import urlsplit
 
 APPS_DIR = Path(__file__).resolve().parents[1]
 APP_NAMES = {
+    "alloy",
     "cert-manager",
     "kyverno",
     "kyverno-policies",
+    "kube-prometheus-stack",
+    "loki",
     "netbird-server",
     "netbird-routing-peer",
     "sealed-secrets",
@@ -126,6 +129,8 @@ def validate(config: dict[str, str]) -> list[str]:
         raise ValueError("Use separate profiles/clusters for server and routing peer")
     if "kyverno-policies" in apps and "kyverno" not in apps:
         raise ValueError("kyverno-policies requires kyverno in the same profile")
+    if "alloy" in apps and "loki" not in apps:
+        raise ValueError("alloy requires loki in the same profile")
     repo = urlsplit(required(config, "GIT_REPO_URL"))
     if repo.scheme != "https" or not repo.hostname or repo.username or repo.password or repo.query or repo.fragment:
         raise ValueError("GIT_REPO_URL must be HTTPS without credentials, query or fragment")
@@ -137,6 +142,9 @@ def validate(config: dict[str, str]) -> list[str]:
         "KYVERNO_CHART_VERSION",
         "SEALED_SECRETS_CHART_VERSION",
         "TRIVY_OPERATOR_CHART_VERSION",
+        "LOKI_CHART_VERSION",
+        "ALLOY_CHART_VERSION",
+        "KUBE_PROMETHEUS_STACK_CHART_VERSION",
     ):
         if not re.fullmatch(r"v?\d+\.\d+\.\d+", config[key]):
             raise ValueError(f"{key} must be an exact release version")
@@ -293,7 +301,14 @@ def render(config: dict[str, str]) -> dict[str, str]:
             chart_repo, chart, version = "ghcr.io/netbirdio/helm-charts", "netbird", config["NETBIRD_CHART_VERSION"]
         else:
             chart_details = {
+                "alloy": ("https://grafana.github.io/helm-charts", "alloy", "ALLOY_CHART_VERSION"),
                 "kyverno": ("https://kyverno.github.io/kyverno", "kyverno", "KYVERNO_CHART_VERSION"),
+                "kube-prometheus-stack": (
+                    "https://prometheus-community.github.io/helm-charts",
+                    "kube-prometheus-stack",
+                    "KUBE_PROMETHEUS_STACK_CHART_VERSION",
+                ),
+                "loki": ("https://grafana.github.io/helm-charts", "loki", "LOKI_CHART_VERSION"),
                 "sealed-secrets": (
                     "https://bitnami.github.io/sealed-secrets",
                     "sealed-secrets",
@@ -306,12 +321,27 @@ def render(config: dict[str, str]) -> dict[str, str]:
                 ),
             }
             chart_repo, chart, version_key = chart_details[app]
-            files[f"{app}/values.yaml"] = (APPS_DIR / app / "values.yaml").read_text(encoding="utf-8")
+            if app == "kube-prometheus-stack":
+                loki_datasources = (
+                    "\n    - name: Loki\n"
+                    "      type: loki\n"
+                    "      access: proxy\n"
+                    "      url: http://loki-gateway.loki.svc.cluster.local\n"
+                    "      isDefault: false\n"
+                    "      editable: false"
+                    if "loki" in apps else " []"
+                )
+                files[f"{app}/values.yaml"] = template(
+                    f"{app}/values.yaml.tmpl",
+                    values | {"LOKI_DATASOURCES": loki_datasources},
+                )
+            else:
+                files[f"{app}/values.yaml"] = (APPS_DIR / app / "values.yaml").read_text(encoding="utf-8")
             files[f"applications/{app}.yaml"] = template(
                 "templates/helm-only-application.yaml",
                 values | {
                     "APP_NAME": app,
-                    "NAMESPACE": app,
+                    "NAMESPACE": "monitoring" if app == "kube-prometheus-stack" else app,
                     "CHART_REPO": chart_repo,
                     "CHART": chart,
                     "VERSION": json.dumps(config[version_key]),
