@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT_DIR/common.sh"
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/single" "$tmp/multi" "$tmp/invalid"; rmdir "$tmp"' EXIT
+
+cp "$ROOT_DIR/config.env.example" "$tmp/single"
+load_config "$tmp/single"
+[[ $CLUSTER_MODE == single && $LONGHORN_REPLICAS == 1 ]]
+
+sed -e 's/CLUSTER_MODE="single"/CLUSTER_MODE="multi"/' \
+    -e 's/LONGHORN_REPLICAS="1"/LONGHORN_REPLICAS="2"/' "$tmp/single" > "$tmp/multi"
+load_config "$tmp/multi"
+[[ $CLUSTER_MODE == multi && $LONGHORN_REPLICAS == 2 ]]
+
+sed 's/LONGHORN_REPLICAS="1"/LONGHORN_REPLICAS="2"/' "$tmp/single" > "$tmp/invalid"
+if (load_config "$tmp/invalid" >/dev/null 2>&1); then
+    die "Invalid single-node replica count was accepted."
+fi
+sed 's/CLUSTER_MODE="single"/CLUSTER_MODE="multi"/' "$tmp/single" > "$tmp/invalid"
+if (load_config "$tmp/invalid" >/dev/null 2>&1); then
+    die "Invalid multi-node replica count was accepted."
+fi
+
+helm() {
+    printf '%s\n' "$HELM_OUTPUT"
+}
+HELM_OUTPUT='[]'
+if release_exists kube-system cilium 1.20.6; then
+    die "An absent release was reported as installed."
+fi
+HELM_OUTPUT='[{"name":"cilium","chart":"cilium-1.20.6","status":"deployed"}]'
+release_exists kube-system cilium 1.20.6
+if (release_exists kube-system cilium 1.20.5 >/dev/null 2>&1); then
+    die "A release with a different version was accepted."
+fi
+HELM_OUTPUT='[{"name":"cilium","chart":"cilium-1.20.6","status":"failed"}]'
+if (release_exists kube-system cilium 1.20.6 >/dev/null 2>&1); then
+    die "A failed release was accepted."
+fi
+HELM_OUTPUT='{"gatewayAPI":{"enabled":true},"operator":{"replicas":1}}'
+check_release_values kube-system cilium gatewayAPI.enabled=true operator.replicas=1
+if (check_release_values kube-system cilium gatewayAPI.enabled=false >/dev/null 2>&1); then
+    die "A conflicting Helm value was accepted."
+fi
+if (check_release_values kube-system cilium missing.value=1 >/dev/null 2>&1); then
+    die "A missing Helm value was accepted."
+fi
+
+log "Configuration and release checks passed."
