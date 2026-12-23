@@ -18,7 +18,8 @@ Här finns separata, valbara Argo CD-applikationer:
 Grundinstallationen ändras inte och installerar inte dessa appar.
 NetBird-server och Routing Peer förbereds för **olika kluster**.
 MinIO är inte med i appkatalogen.
-Alla skript här kräver Python 3.10+ och standardbiblioteket, inga Python-paket.
+Renderings- och administrationsskripten kräver Python 3.10+ och standardbiblioteket.
+App-testerna använder PyYAML; se testavsnittet längst ned.
 Kubernetes-kommandona nedan körs i Ubuntu/WSL, från repots rot.
 
 ## 1. Förbered en klusterprofil
@@ -36,8 +37,15 @@ För serverklustret:
 - Ange `TRUSTED_PROXY_CIDRS` för de adresser Cilium Envoy faktiskt använder mot
   Management. Anta inte att det automatiskt är Pod-CIDR. Listan får inte vara tom
   eller innehålla `0.0.0.0/0`. Fastställ adresserna i målmiljön före driftsättning.
-- Kontrollera `GIT_REPO_URL` och `GIT_REVISION`. Koden och de genererade filerna
-  måste finnas på den referensen innan Argo CD kan läsa dem.
+- Ange `GIT_REVISION` som en fullständig lowercase commit-SHA eller ett
+  `vMAJOR.MINOR.PATCH`-release-tag. Grennamn som `main` avvisas.
+- För detta repo är ett release-tag enklast eftersom renderade Argo CD-manifest
+  ligger i samma repo och inte kan referera till sin egen commit-SHA. Välj tagget
+  före rendering, checka in appkoden och de genererade filerna, skapa sedan ett
+  signerat tag på den committen och skydda tagget mot ändring och borttagning i
+  GitHub. Applicera inte Applications förrän tagget finns.
+- Kontrollera även att `GIT_REPO_URL` pekar på repot där tagget eller committen
+  finns. Argo CD hämtar koden från just den revisionen.
 
 Välj bara de appar klustret ska ha. Exempel för ett kluster med säkerhetsverktyg:
 

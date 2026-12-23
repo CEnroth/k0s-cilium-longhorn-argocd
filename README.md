@@ -4,13 +4,15 @@ Installation av k0s, Cilium Gateway API med Hubble, Metrics Server, Longhorn och
 Detta är en första implementation som ännu inte har verifierats på en riktig server.
 
 Förutsättningar: rootåtkomst, curl, tar, internet, systemd, avstängd swap och en tom
-server utan befintlig k0s-installation. Kör endast konfigurationsfiler som du litar på:
+server utan befintlig k0s-installation. Git krävs för bootstrap från GitHub.
+Kör endast konfigurationsfiler som du litar på:
 `config.env` läses som Bash av root.
 
 ## Installera från GitHub
 
-När repot är offentligt och filerna publicerade kan du installera utan Git. Ersätt
-commit-ID:t nedan med ett granskat, fullständigt commit-ID från GitHub:
+När repot är offentligt och filerna publicerade behöver du inte klona det manuellt.
+Bootstrap kräver däremot `git` och `tar`. Ersätt commit-ID:t nedan med ett granskat,
+fullständigt commit-ID från GitHub:
 
 ```bash
 COMMIT="<40 tecken långt commit-ID>"
@@ -22,12 +24,13 @@ cd "k0s-platform-$COMMIT"
 sudo bash install.sh
 ```
 
-Förberedelsesteget laddar ner samma commit och skapar `config.env` med single-node
-som standard. Ingen GitHub-inloggning behövs när repot är offentligt. Som alternativ
-till förberedelsesteget kan `sudo bash bootstrap.sh "$COMMIT"` installera direkt.
-En befintlig katalog skrivs aldrig över; kör dess `install.sh` för att återuppta.
-Hämtningen förlitar sig på GitHub och HTTPS; den verifierar inte någon separat
-signatur eller kontrollsumma för arkivet.
+Bootstrap ska köras utan `sudo`. Det hämtar Git-objekten för den angivna committen,
+verifierar att Git returnerar exakt samma commit-ID och skapar `config.env` med
+single-node som standard. Ingen GitHub-inloggning behövs när repot är offentligt.
+Granska filerna och kör sedan `install.sh` med `sudo`. En befintlig katalog skrivs
+aldrig över; kör dess `install.sh` för att återuppta.
+Det verifierar commit-innehållets hash, men inte vem som signerat eller publicerat
+committen. Använd därför ett granskat commit-ID från en betrodd källa.
 
 ## Installera från lokala filer
 

@@ -16,7 +16,7 @@ noder. Adressen används även av Cilium för direkt åtkomst till API-servern.
    sudo sh -c 'umask 077; k0s token create --role=worker --expiry=1h > /root/worker.token'
    ```
 
-4. Kopiera filerna till varje worker, eller hämta samma commit utan Git med
+4. Kopiera filerna till varje worker, eller hämta samma commit med Git via
    `bootstrap.sh` och `--prepare-only` enligt rotens README. Kopiera samma `config.env`
    och token säkert till workern. Kör där:
 

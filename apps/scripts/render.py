@@ -134,7 +134,9 @@ def validate(config: dict[str, str]) -> list[str]:
     repo = urlsplit(required(config, "GIT_REPO_URL"))
     if repo.scheme != "https" or not repo.hostname or repo.username or repo.password or repo.query or repo.fragment:
         raise ValueError("GIT_REPO_URL must be HTTPS without credentials, query or fragment")
-    required(config, "GIT_REVISION")
+    revision = required(config, "GIT_REVISION")
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|v\d+\.\d+\.\d+)", revision):
+        raise ValueError("GIT_REVISION must be a full lowercase commit SHA or a vMAJOR.MINOR.PATCH release tag")
     for key in (
         "CERT_MANAGER_VERSION",
         "NETBIRD_CHART_VERSION",

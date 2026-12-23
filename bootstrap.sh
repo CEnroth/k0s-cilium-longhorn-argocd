@@ -2,23 +2,25 @@
 set -Eeuo pipefail
 
 usage() {
-    printf 'Usage: bash bootstrap.sh <40-character-commit-id> [--prepare-only]\n' >&2
+    printf 'Usage: bash bootstrap.sh <40-character-commit-id> --prepare-only\n' >&2
     exit 1
 }
 
-[[ $# -ge 1 && $# -le 2 ]] || usage
+[[ $# -eq 2 && $2 == --prepare-only ]] || usage
 commit=$1
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || usage
-prepare_only=false
-if [[ $# -eq 2 ]]; then
-    [[ $2 == --prepare-only ]] || usage
-    prepare_only=true
-fi
 
-if ! $prepare_only && [[ $EUID -ne 0 ]]; then
-    printf 'Run with sudo, or use --prepare-only to download without installing.\n' >&2
+if [[ $EUID -eq 0 ]]; then
+    printf 'Do not run bootstrap as root. Review the prepared files, then run install.sh with sudo.\n' >&2
     exit 1
 fi
+
+for dependency in git tar; do
+    if ! command -v "$dependency" >/dev/null 2>&1; then
+        printf 'Required command not found: %s\n' "$dependency" >&2
+        exit 1
+    fi
+done
 
 destination="$(pwd -P)/k0s-platform-$commit"
 if [[ -e $destination || -L $destination ]]; then
@@ -29,18 +31,31 @@ fi
 umask 077
 temporary=$(mktemp -d "$(pwd -P)/.k0s-bootstrap.XXXXXXXX")
 trap 'rm -rf -- "$temporary"' EXIT
-archive="$temporary/source.tar.gz"
+repository="$temporary/repository"
 source_dir="$temporary/source"
-mkdir "$source_dir"
+template_dir="$temporary/empty-template"
+mkdir "$repository" "$source_dir" "$template_dir"
 
-curl --fail --silent --show-error --location --retry 3 \
-    --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --output "$archive" \
-    "https://github.com/CEnroth/k0s-cilium-longhorn-argocd/archive/${commit}.tar.gz"
-tar -xzf "$archive" --strip-components=1 -C "$source_dir"
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null
+export GIT_TERMINAL_PROMPT=0
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_ASKPASS SSH_ASKPASS
+git -C "$repository" init --quiet --template="$template_dir"
+git -C "$repository" -c core.hooksPath=/dev/null \
+    fetch --quiet --no-tags --depth=1 \
+    "https://github.com/CEnroth/k0s-cilium-longhorn-argocd.git" "$commit"
+fetched_commit=$(git -C "$repository" rev-parse --verify 'FETCH_HEAD^{commit}')
+[[ $fetched_commit == "$commit" ]] || {
+    printf 'Git returned commit %s, expected %s; refusing to continue.\n' "$fetched_commit" "$commit" >&2
+    exit 1
+}
+git -C "$repository" -c core.hooksPath=/dev/null \
+    archive --format=tar "$fetched_commit" | tar -xf - -C "$source_dir"
 [[ -f $source_dir/install.sh && ! -L $source_dir/install.sh &&
    -f $source_dir/config.env.example && ! -L $source_dir/config.env.example ]] || {
-    printf 'The downloaded archive is missing the installer or example configuration.\n' >&2
+    printf 'The selected commit is missing the installer or example configuration.\n' >&2
     exit 1
 }
 [[ ! -e $source_dir/config.env && ! -L $source_dir/config.env ]] || {
@@ -55,9 +70,4 @@ mv -T --no-clobber "$source_dir" "$destination"
     exit 1
 }
 printf 'Prepared: %s\n' "$destination"
-
-if $prepare_only; then
-    printf 'Review the files, then run: sudo bash "%s/install.sh"\n' "$destination"
-else
-    bash "$destination/install.sh"
-fi
+printf 'Review the files, then run: sudo bash "%s/install.sh"\n' "$destination"

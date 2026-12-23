@@ -28,6 +28,7 @@ def config(**overrides):
     return render.read_env(APPS / "config.env.example") | {
         "ACME_EMAIL": "admin@example.com",
         "TRUSTED_PROXY_CIDRS": "192.0.2.10/32",
+        "GIT_REVISION": "v1.0.0",
     } | overrides
 
 
@@ -38,6 +39,20 @@ def peer_config(**overrides):
 
 
 class RenderingTests(unittest.TestCase):
+    def test_git_revision_must_be_a_pinned_commit_or_release_tag(self):
+        for revision in ("", "main", "develop", "latest", "v1.0", "A" * 40, "a" * 39):
+            with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, "GIT_REVISION"):
+                render.render(config(GIT_REVISION=revision))
+
+        for revision in ("v1.2.3", "a" * 40):
+            with self.subTest(revision=revision):
+                app = yaml.safe_load(
+                    render.render(config(
+                        APPS="kyverno", GIT_REVISION=revision,
+                    ))["applications/kyverno.yaml"]
+                )
+                self.assertEqual(app["spec"]["sources"][1]["targetRevision"], revision)
+
     def test_only_selected_app_and_values_reference(self):
         files = render.render(peer_config())
         self.assertEqual([name for name in files if name.startswith("applications/")],
