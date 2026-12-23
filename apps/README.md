@@ -21,6 +21,7 @@ MinIO är inte med i appkatalogen.
 Renderings- och administrationsskripten kräver Python 3.10+ och standardbiblioteket.
 App-testerna använder PyYAML; se testavsnittet längst ned.
 Kubernetes-kommandona nedan körs i Ubuntu/WSL, från repots rot.
+Se även [steg-för-steg-guiden för GitHub Desktop och release-taggar](../.github/README.md).
 
 ## 1. Förbered en klusterprofil
 

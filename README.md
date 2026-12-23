@@ -62,6 +62,7 @@ Mer information finns i [Argo CD](components/argocd/README.md).
 
 ## Dokumentation
 
+- [GitHub Desktop: skyddade release-taggar för appar](.github/README.md)
 - [k0s och anslutning av noder](components/k0s/README.md)
 - [Cilium och Gateway API](components/cilium/README.md)
 - [Metrics Server](components/metrics-server/README.md)
