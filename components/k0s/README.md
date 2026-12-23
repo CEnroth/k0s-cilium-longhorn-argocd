@@ -16,10 +16,12 @@ noder. Adressen används även av Cilium för direkt åtkomst till API-servern.
    sudo sh -c 'umask 077; k0s token create --role=worker --expiry=1h > /root/worker.token'
    ```
 
-4. Kopiera repot, samma `config.env` och token säkert till varje worker. Kör där:
+4. Kopiera filerna till varje worker, eller hämta samma commit utan Git med
+   `bootstrap.sh` och `--prepare-only` enligt rotens README. Kopiera samma `config.env`
+   och token säkert till workern. Kör där:
 
    ```bash
-   sudo bash join-worker.sh /root/worker.token
+   sudo bash scripts/join-worker.sh /root/worker.token
    ```
 
 5. Kontrollera `sudo k0s kubectl get nodes` på controllern. Kör därefter

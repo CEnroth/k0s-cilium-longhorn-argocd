@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$ROOT_DIR/common.sh"
+source "$ROOT_DIR/scripts/common.sh"
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/single" "$tmp/multi" "$tmp/invalid"; rmdir "$tmp"' EXIT
 

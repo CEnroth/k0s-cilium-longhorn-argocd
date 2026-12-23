@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-source "$ROOT_DIR/common.sh"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT_DIR/scripts/common.sh"
 require_root "$0"
-[[ $# == 1 && -r $1 ]] || die "Usage: sudo bash join-worker.sh /path/to/worker-token"
+[[ $# == 1 && -r $1 ]] || die "Usage: sudo bash scripts/join-worker.sh /path/to/worker-token"
 load_config "$ROOT_DIR/config.env"
 check_host
 mkdir -p /var/log/k0s-platform /var/lib/k0s-platform

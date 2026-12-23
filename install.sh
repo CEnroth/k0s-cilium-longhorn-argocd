@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-source "$ROOT_DIR/common.sh"
+source "$ROOT_DIR/scripts/common.sh"
 require_root "$0"
 load_config "$ROOT_DIR/config.env"
 
@@ -62,4 +62,4 @@ fi
 
 install_longhorn
 install_argocd
-log "Installation complete. Argo CD: sudo bash components/argocd/port-forward.sh"
+log "Installation complete. Argo CD: sudo bash \"$ROOT_DIR/components/argocd/port-forward.sh\""
