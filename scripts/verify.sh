@@ -28,6 +28,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
+wait_for_resource -n "$namespace" serviceaccount/default
+
 k0s kubectl -n "$namespace" apply -f - <<'EOF'
 apiVersion: v1
 kind: PersistentVolumeClaim

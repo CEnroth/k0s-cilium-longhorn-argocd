@@ -8,6 +8,22 @@ server utan befintlig k0s-installation. Git krävs för bootstrap från GitHub.
 Kör endast konfigurationsfiler som du litar på:
 `config.env` läses som Bash av root.
 
+## Testa i WSL 2
+
+Grundinstallationen kan testas i WSL 2 med Ubuntu 26.04, systemd och swap avstängt.
+Lägg följande i `%UserProfile%\.wslconfig` och kör `wsl --shutdown` innan testet:
+
+```ini
+[wsl2]
+memory=12GB
+processors=2
+swap=0
+```
+
+Stängningen stoppar alla WSL-distributioner. Skapa en ny distro med en 30 GB
+virtuell disk med `wsl --install --distribution Ubuntu-26.04 --vhd-size 30GB`.
+WSL är ett testläge, inte en ersättning för verifiering på en riktig Ubuntu-server.
+
 ## Installera från GitHub
 
 När repot är offentligt och filerna publicerade behöver du inte klona det manuellt.

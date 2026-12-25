@@ -60,6 +60,51 @@ prepare_host() {
     apt-get update
     apt-get install -y ca-certificates curl iproute2 open-iscsi nfs-common python3
     systemctl enable --now iscsid
+    configure_longhorn_mount_propagation
+}
+
+configure_longhorn_mount_propagation() {
+    local propagation unit_file generated
+    mkdir -p "$LONGHORN_DATA_PATH"
+    propagation=$(findmnt -n -o PROPAGATION -T "$LONGHORN_DATA_PATH") \
+        || die "Cannot determine mount propagation for $LONGHORN_DATA_PATH."
+    if [[ $propagation == shared* ]] \
+        && ! grep -qi microsoft /proc/sys/kernel/osrelease; then
+        return
+    fi
+    if [[ $propagation != shared* ]]; then
+        mount --make-rshared / \
+            || die "Cannot make the root filesystem shared for Longhorn."
+    fi
+    unit_file=/etc/systemd/system/k0s-longhorn-mount-propagation.service
+    generated=$(mktemp)
+    cat > "$generated" <<'EOF'
+[Unit]
+Description=Shared root mount propagation for Longhorn
+After=local-fs.target
+Before=k0scontroller.service k0sworker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mount --make-rshared /
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    if [[ -f $unit_file ]]; then
+        cmp -s "$generated" "$unit_file" \
+            || die "Existing $unit_file differs; refusing to replace it."
+    else
+        install -m 0644 "$generated" "$unit_file"
+    fi
+    rm -f "$generated"
+    systemctl daemon-reload
+    systemctl enable --now k0s-longhorn-mount-propagation.service
+    propagation=$(findmnt -n -o PROPAGATION -T "$LONGHORN_DATA_PATH") \
+        || die "Cannot verify mount propagation for $LONGHORN_DATA_PATH."
+    [[ $propagation == shared* ]] \
+        || die "$LONGHORN_DATA_PATH must be on a shared mount for Longhorn."
 }
 
 install_k0s_binary() {
